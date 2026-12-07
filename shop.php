@@ -31,7 +31,7 @@ function qs($over = []) { $q = array_merge($_GET, $over); unset($q['lang']); ret
   <?php if (!empty($_GET['q'])) echo '<input type="hidden" name="q" value="' . e($_GET['q']) . '">'; ?>
   <div class="fbox"><h5><?= t('category') ?></h5>
    <?php foreach ($tree as $c): ?><label class="chk"><input type="radio" name="cat" value="<?= e($c['slug']) ?>" <?= $catSlug === $c['slug'] ? 'checked' : '' ?> onchange="this.form.submit()"> <?= e(tr($c, 'name')) ?></label>
-   <?php foreach ($c['children'] as $ch): ?><label class="chk sub"><input type="radio" name="cat" value="<?= e($ch['slug']) ?>" <?= $catSlug === $ch['slug'] ? 'checked' : '' ?> onchange="this.form.submit()"> <?= e(tr($ch, 'name')) ?></label><?php endforeach; endforeach; ?></div>
+   <?php foreach ($c['children'] as $ch): ?><label class="chk category-child"><input type="radio" name="cat" value="<?= e($ch['slug']) ?>" <?= $catSlug === $ch['slug'] ? 'checked' : '' ?> onchange="this.form.submit()"> <?= e(tr($ch, 'name')) ?></label><?php endforeach; endforeach; ?></div>
   <div class="fbox"><h5><?= t('price_range') ?></h5><div class="range"><input type="number" name="min" min="0" max="<?= $maxP ?>" value="<?= $pmin ?>"><span>–</span><input type="number" name="max" min="0" max="<?= $maxP ?>" value="<?= $pmax ?>"></div>
    <input type="range" min="0" max="<?= $maxP ?>" value="<?= $pmax ?>" oninput="this.form.max.value=this.value"></div>
   <div class="fbox"><h5><?= t('flag') ?></h5><?php foreach (['best' => 'best_selling', 'new' => 'new_arrival', 'organic' => 'organic'] as $k => $l): ?><label class="chk"><input type="checkbox" name="flag[]" value="<?= $k ?>" <?= in_array($k, $fl) ? 'checked' : '' ?>> <?= t($l) ?></label><?php endforeach; ?></div>
