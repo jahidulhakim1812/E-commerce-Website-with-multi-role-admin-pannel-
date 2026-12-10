@@ -7,6 +7,27 @@ function toast(m){var t=$('#toast');if(!t||!m)return;t.textContent=m;t.classList
 function setCount(n){$$('.js-cnt').forEach(function(c){c.textContent=n});$$('.js-cnt2').forEach(function(c){c.textContent=n})}
 /* theme */
 $$('[data-theme-toggle]').forEach(function(b){b.addEventListener('click',function(){var d=document.documentElement,n=d.getAttribute('data-theme')==='dark'?'light':'dark';d.setAttribute('data-theme',n);localStorage.setItem('theme',n)})});
+/* website promotion popup */
+(function(){
+ var popup=$('#sitePopup');if(!popup)return;
+ var key='dn_site_popup_seen',frequency=popup.dataset.frequency||'day';
+ var now=Date.now(),seen=frequency==='session'?sessionStorage.getItem(key):localStorage.getItem(key);
+ var valid=false;
+ if(seen){
+  if(frequency==='session')valid=true;
+  else {var age=(now-(+seen||0))/86400000;valid=(frequency==='week'?age<7:frequency==='day'?age<1:true)}
+ }
+ if(valid)return;
+ var previousOverflow=document.body.style.overflow;
+ var close=function(){popup.hidden=true;document.body.style.overflow=previousOverflow;var stamp=String(Date.now());if(frequency==='session')sessionStorage.setItem(key,stamp);else if(frequency!=='always')localStorage.setItem(key,stamp)};
+ var timer=setTimeout(function(){
+  popup.hidden=false;document.body.style.overflow='hidden';
+  var closeButton=$('[data-popup-close].site-popup-close',popup);if(closeButton)closeButton.focus();
+ },Math.max(0,(+popup.dataset.delay||0))*1000);
+ $$('[data-popup-close]',popup).forEach(function(button){button.addEventListener('click',close)});
+ var popupLink=$('.site-popup-image-link',popup);if(popupLink)popupLink.addEventListener('click',function(){close()});
+ document.addEventListener('keydown',function(event){if(event.key==='Escape'&&!popup.hidden){clearTimeout(timer);close()}});
+})();
 /* drawers: menu = left, cart = right */
 var ov=$('#overlay'),md=$('#menuDrawer'),cd=$('#cartDrawer');
 function closeAll(){$$('.drawer').forEach(function(d){d.classList.remove('open')});ov.classList.remove('show');document.body.style.overflow=''}

@@ -408,3 +408,18 @@ body:before{
     transform:translateY(-2px);
   }
 }
+
+.site-popup[hidden]{display:none!important}
+.site-popup{position:fixed;inset:0;z-index:300;display:grid;place-items:center;padding:24px}
+.site-popup-backdrop{position:absolute;inset:0;background:rgba(5,20,11,.72);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px)}
+.site-popup-dialog{position:relative;z-index:1;width:min(520px,calc(100vw - 32px));max-height:calc(100vh - 48px);animation:popupIn .28s ease-out}
+.site-popup-image-link{display:block;border-radius:18px;overflow:hidden;line-height:0}
+.site-popup-image{width:100%;max-height:calc(100vh - 48px);height:auto;object-fit:contain;border-radius:18px;box-shadow:0 24px 70px rgba(0,0,0,.48)}
+.site-popup-close{position:absolute;z-index:2;top:-14px;right:-14px;width:38px;height:38px;border:3px solid #fff;border-radius:50%;background:#183d24;color:#fff;font-size:24px;line-height:28px;text-align:center;cursor:pointer;box-shadow:0 8px 20px rgba(0,0,0,.35)}
+.site-popup-close:hover{background:#2f7d32}
+@keyframes popupIn{from{opacity:0;transform:translateY(18px) scale(.96)}to{opacity:1;transform:none}}
+@media(max-width:600px){
+  .site-popup{padding:16px}
+  .site-popup-dialog{width:min(420px,calc(100vw - 32px))}
+  .site-popup-close{top:-10px;right:-10px;width:36px;height:36px}
+}

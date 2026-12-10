@@ -30,6 +30,28 @@
   <button class="fc-main" id="fcBtn" aria-label="contact">💬</button></div><?php endif; ?>
 <a href="#" class="to-top" id="toTop" aria-label="top">↑</a><div class="toast" id="toast"></div>
 <?php require __DIR__ . '/live_chat_widget.php'; ?>
-<script src="<?= asset('js/app.js') ?>?v=8"></script>
+<?php if (S('popup_enabled') === '1' && has_img(S('popup_image'))):
+    $popupImage = img(S('popup_image'));
+    $popupLink = trim(S('popup_link'));
+    $popupHref = '';
+    if ($popupLink !== '') $popupHref = preg_match('#^(https?:)?//#i', $popupLink) || $popupLink[0] === '#' ? $popupLink : url($popupLink);
+    $popupDelay = max(0, (int)S('popup_delay', '2'));
+    $popupFrequency = S('popup_frequency', 'day');
+?>
+<div class="site-popup" id="sitePopup" hidden data-delay="<?= $popupDelay ?>" data-frequency="<?= e($popupFrequency) ?>">
+  <div class="site-popup-backdrop" data-popup-close></div>
+  <div class="site-popup-dialog" role="dialog" aria-modal="true" aria-label="Featured promotion">
+    <button class="site-popup-close" type="button" data-popup-close aria-label="Close popup">×</button>
+    <?php if ($popupHref): ?>
+      <a class="site-popup-image-link" href="<?= e($popupHref) ?>"<?= preg_match('#^https?://#i', $popupHref) ? ' target="_blank" rel="noopener"' : '' ?>>
+        <img class="site-popup-image" src="<?= e($popupImage) ?>" alt="<?= e(S('site_name', 'Promotion')) ?>">
+      </a>
+    <?php else: ?>
+      <img class="site-popup-image" src="<?= e($popupImage) ?>" alt="<?= e(S('site_name', 'Promotion')) ?>">
+    <?php endif; ?>
+  </div>
+</div>
+<?php endif; ?>
+<script src="<?= asset('js/app.js') ?>?v=9"></script>
 <script src="<?= asset('js/live-chat.js') ?>?v=1"></script>
 </body></html>
