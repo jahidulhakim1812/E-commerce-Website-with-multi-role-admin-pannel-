@@ -112,6 +112,19 @@ function ensure_return_requests() {
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
     $ready = true;
 }
+function ensure_order_notification_jobs() {
+    static $ready = false;
+    if ($ready) return;
+    q("CREATE TABLE IF NOT EXISTS order_notification_jobs (
+        order_id INT NOT NULL PRIMARY KEY,
+        status VARCHAR(20) NOT NULL DEFAULT 'pending',
+        last_error VARCHAR(255) DEFAULT NULL,
+        created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+        KEY status_updated (status, updated_at)
+    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+    $ready = true;
+}
 function ensure_product_videos() {
     static $ready = false;
     if ($ready) return;
@@ -275,12 +288,29 @@ function send_mail($to, $subject, $html) {
     $user = trim(S('smtp_user'));
     $pass = S('smtp_pass');
     $err = '';
-    $to = trim($to);
+    $recipientErrors = [];
+    $invalidRecipients = [];
+    $accepted = [];
+    $recipients = [];
+    foreach ((array)$to as $recipient) {
+        if (!is_scalar($recipient)) continue;
+        $recipient = trim((string)$recipient);
+        if ($recipient !== '') $recipients[strtolower($recipient)] = $recipient;
+    }
     if (!filter_var($user, FILTER_VALIDATE_EMAIL) || $pass === '') {
         $err = 'Webmail address or password is not configured';
-    } elseif (!filter_var($to, FILTER_VALIDATE_EMAIL)) {
+    } elseif (!$recipients) {
         $err = 'Recipient email address is invalid';
     } else {
+        foreach ($recipients as $key => $recipient) {
+            if (!filter_var($recipient, FILTER_VALIDATE_EMAIL)) {
+                $invalidRecipients[] = $recipient;
+                unset($recipients[$key]);
+            }
+        }
+        if (!$recipients) {
+            $err = 'Recipient email address is invalid';
+        } else {
         $domain = strtolower(substr(strrchr($user, '@'), 1));
         $existing = strtolower(trim(S('smtp_host')));
         $hosts = [];
@@ -314,6 +344,8 @@ function send_mail($to, $subject, $html) {
         $fname = S('mail_from_name', S('site_name'));
         foreach ($attempts as $attempt) {
             $f = null;
+            $accepted = [];
+            $recipientErrors = [];
             try {
                 $scheme = $attempt['secure'] === 'ssl' ? 'ssl://' : '';
                 $f = @stream_socket_client($scheme . $attempt['host'] . ':' . $attempt['port'], $en, $es, 15);
@@ -333,10 +365,15 @@ function send_mail($to, $subject, $html) {
                 $r = $wr(base64_encode($pass));
                 if (substr($r, 0, 3) !== '235') throw new Exception('SMTP login failed: ' . trim($r));
                 $wr("MAIL FROM:<$from>");
-                $r = $wr("RCPT TO:<$to>");
-                if (substr($r, 0, 1) !== '2') throw new Exception('Recipient rejected');
+                foreach ($recipients as $key => $recipient) {
+                    $r = $wr("RCPT TO:<$recipient>");
+                    if (substr($r, 0, 1) === '2') $accepted[$key] = $recipient;
+                    else $recipientErrors[$key] = 'Recipient rejected: ' . trim($r);
+                }
+                if (!$accepted) throw new Exception('Recipient rejected');
                 $wr('DATA');
-                $h = "From: =?UTF-8?B?" . base64_encode($fname) . "?= <$from>\r\nTo: <$to>\r\nSubject: =?UTF-8?B?" . base64_encode($subject) . "?=\r\nDate: " . date('r') . "\r\nMIME-Version: 1.0\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n";
+                $toHeader = is_array($to) ? 'undisclosed-recipients:;' : '<' . reset($recipients) . '>';
+                $h = "From: =?UTF-8?B?" . base64_encode($fname) . "?= <$from>\r\nTo: $toHeader\r\nSubject: =?UTF-8?B?" . base64_encode($subject) . "?=\r\nDate: " . date('r') . "\r\nMIME-Version: 1.0\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Transfer-Encoding: base64\r\n\r\n";
                 $r = $wr($h . chunk_split(base64_encode('<div style="font-family:Arial,sans-serif;max-width:600px;margin:auto;border:1px solid #dbe7cf;border-radius:12px;padding:24px"><p style="margin:0 0 18px"><img src="' . logo_url() . '" alt="' . e(S('site_name')) . '" style="height:54px"></p>' . $html . '</div>')) . "\r\n.");
                 if (substr($r, 0, 3) !== '250') throw new Exception('Send failed: ' . trim($r));
                 $wr('QUIT');
@@ -346,12 +383,21 @@ function send_mail($to, $subject, $html) {
                 break;
             } catch (Exception $ex) {
                 $err = $ex->getMessage();
+                $accepted = [];
                 if (is_resource($f)) fclose($f);
             }
         }
+        }
     }
-    q('INSERT INTO mail_log(to_email,subject,status,error) VALUES(?,?,?,?)', [$to, mb_substr($subject, 0, 250), $err ? 'failed' : 'sent', mb_substr($err, 0, 250)]);
-    return !$err;
+    $sentAll = $err === '' && count($accepted) === count($recipients) && !$recipientErrors;
+    foreach ($recipients as $key => $recipient) {
+        $recipientError = $err ?: ($recipientErrors[$key] ?? (isset($accepted[$key]) ? '' : 'Recipient was not accepted'));
+        q('INSERT INTO mail_log(to_email,subject,status,error) VALUES(?,?,?,?)', [$recipient, mb_substr($subject, 0, 250), $recipientError ? 'failed' : 'sent', mb_substr($recipientError, 0, 250)]);
+    }
+    foreach ($invalidRecipients as $recipient) {
+        q('INSERT INTO mail_log(to_email,subject,status,error) VALUES(?,?,?,?)', [$recipient, mb_substr($subject, 0, 250), 'failed', 'Recipient email address is invalid']);
+    }
+    return $sentAll;
 }
 function sms_normalize_phone($phone) {
     $digits = preg_replace('/\D+/', '', (string)$phone);
@@ -379,7 +425,8 @@ function send_sms($phone, $message, &$error = '') {
     if ($error !== '') { error_log('DryNutri SMS send failed for ' . $phone . ': ' . $error); return false; }
     return true;
 }
-function notify_order($oid) {
+function notify_order($oid, &$staffSent = null) {
+    $staffSent = false;
     $o = row('SELECT * FROM orders WHERE id=?', [$oid]); if (!$o) return false;
     $its = rows('SELECT * FROM order_items WHERE order_id=?', [$oid]);
     $list = '<p><b>Invoice:</b> ' . e($o['order_no']) . '<br><b>Date:</b> ' . date('d M Y h:i A', strtotime($o['created_at'])) . '<br><b>Delivery address:</b> ' . e($o['address']) . ', ' . e($o['city']) . '<br><b>Payment:</b> ' . e(strtoupper($o['payment_method'])) . ' (' . e($o['payment_status']) . ')</p>';
@@ -390,7 +437,18 @@ function notify_order($oid) {
     if (strpos($template, '{items}') === false) $body .= '<hr><h3>Invoice details</h3>' . $list;
     $customerSent = false;
     if ($o['email'] && filter_var($o['email'], FILTER_VALIDATE_EMAIL)) $customerSent = send_mail($o['email'], $sub, $body);
-    if (S('admin_email') && $o['status'] === 'pending') send_mail(S('admin_email'), '[New Order] ' . $o['order_no'] . ' - ' . money($o['total']), $body);
+    if ($o['status'] === 'pending') {
+        $staffEmails = [];
+        if (S('admin_email') && filter_var(S('admin_email'), FILTER_VALIDATE_EMAIL)) {
+            $staffEmails[strtolower(S('admin_email'))] = S('admin_email');
+        }
+        foreach (rows("SELECT email FROM users WHERE role IN ('admin','manager') AND status=1 AND email<>''") as $staff) {
+            if (filter_var($staff['email'], FILTER_VALIDATE_EMAIL)) $staffEmails[strtolower($staff['email'])] = $staff['email'];
+        }
+        $staffBody = $body . '<hr><h3>Customer details</h3><p><b>Name:</b> ' . e($o['name']) . '<br><b>Phone:</b> ' . e($o['phone']) . '<br><b>Email:</b> ' . e($o['email']) . '<br><b>Order note:</b> ' . nl2br(e($o['note'])) . '</p><p><a href="' . e(full_url('admin/orders.php?view=' . (int)$oid)) . '">View order in admin</a></p>';
+        $staffSubject = '[New Order] ' . $o['order_no'] . ' - ' . money($o['total']);
+        if ($staffEmails) $staffSent = send_mail(array_values($staffEmails), $staffSubject, $staffBody);
+    }
     return $customerSent;
 }
 function send_order_sms($oid) {

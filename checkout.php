@@ -263,6 +263,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         flash(t('zone_required'), 'err');
     } else {
         ensure_activity_logs();
+        ensure_order_notification_jobs();
 
         $pdo = db();
         $pdo->beginTransaction();
@@ -360,31 +361,20 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                 'pending',
                 'Order placed'
             ]);
+            q("INSERT INTO order_notification_jobs(order_id,status) VALUES(?,'pending')", [$oid]);
 
             $pdo->commit();
 
             cv_complete($oid, $uid);
 
             unset($_SESSION['cart'], $_SESSION['coupon']);
-
-            $mailSent = notify_order($oid);
-            $smsSent = send_order_sms($oid);
-
-            if (!$mailSent && $email) {
-                flash(
-                    S('mail_enabled') === '1'
-                    ? 'Your order was placed, but the invoice email could not be sent. Please contact us if you need a copy.'
-                    : 'Your order was placed, but invoice emails are disabled. Please contact us if you need a copy.',
-                    'err'
-                );
+            if (empty($_SESSION['order_notification_access']) || !is_array($_SESSION['order_notification_access'])) {
+                $_SESSION['order_notification_access'] = [];
             }
-
-            if (S('sms_enabled') === '1' && !$smsSent) {
-                flash(
-                    'Your order was placed, but the SMS confirmation could not be sent. Please contact us if you need a copy of the confirmation.',
-                    'err'
-                );
+            foreach ($_SESSION['order_notification_access'] as $orderNo => $createdAt) {
+                if ((int)$createdAt < time() - 3600) unset($_SESSION['order_notification_access'][$orderNo]);
             }
+            $_SESSION['order_notification_access'][$no] = time();
 
             redirect('checkout.php?done=' . $no);
 
@@ -406,6 +396,7 @@ if ($done):
         <div class="big-ic">🎉</div>
         <h1><?= t('order_placed') ?></h1>
         <p><?= t('order_thanks') ?></p>
+        <p id="orderNotificationError" class="alert err" hidden></p>
         <p><?= t('order_number') ?>: <b class="mono"><?= e($done) ?></b></p>
         <div class="btn-row center">
             <a class="btn" href="<?= url('track.php?order=' . e($done) . '&phone=' . urlencode($o['phone'] ?? '')) ?>">
@@ -417,6 +408,31 @@ if ($done):
         </div>
     </div>
 </div>
+<script>
+fetch(<?= json_encode(url('order_notifications.php')) ?>, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/x-www-form-urlencoded'},
+    body: new URLSearchParams({
+        _csrf: document.querySelector('meta[name="csrf"]').content,
+        order_no: <?= json_encode($done) ?>
+    }),
+    keepalive: true
+}).then(function (response) {
+    return response.json().then(function (result) {
+        if (!response.ok || !result.ok) {
+            var message = <?= json_encode(t('order_notification_failed')) ?>;
+            var notice = document.getElementById('orderNotificationError');
+            notice.textContent = result.message || message;
+            notice.hidden = false;
+        }
+    });
+}).catch(function (error) {
+    console.error('Order notification request failed:', error);
+    var notice = document.getElementById('orderNotificationError');
+    notice.textContent = <?= json_encode(t('order_notification_failed')) ?>;
+    notice.hidden = false;
+});
+</script>
 <?php
     require 'includes/footer.php';
     exit;
